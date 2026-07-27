@@ -212,3 +212,111 @@ def test_counts_roundtrip():
     assert probs[0b101] == pytest.approx(0.3)
     assert probs[0b111] == pytest.approx(0.2)
     assert probs.sum() == pytest.approx(1.0)
+
+
+# ============================================================ diseño 2x2
+# Añadido para el protocolo de escalado sobre IBM. Las dos densidades nuevas
+# completan el factorial y aportan el control de sesgo direccional.
+from grpy import (  # noqa: E402
+    DESIGN_2X2,
+    MIRROR_PAIR,
+    sampling_floor,
+    shots_for_tvd_floor,
+    signal,
+)
+
+
+@pytest.mark.parametrize("n", [3, 5, 7])
+def test_new_densities_are_prepared_exactly(n):
+    for name in ("lognormal_espejo", "bimodal_asimetrica"):
+        p = target(name, n)
+        assert np.allclose(statevector_probs(p), p, atol=1e-12)
+
+
+@pytest.mark.parametrize("n", [3, 6, 9])
+def test_mirror_is_the_reverse_of_lognormal(n):
+    """The control only works if it is exactly the same problem reflected."""
+    left, right = target("lognormal_espejo", n), target("lognormal", n)
+    assert np.allclose(left, right[::-1], atol=1e-12)
+
+
+@pytest.mark.parametrize("n", [4, 6, 8])
+def test_mirror_pair_is_matched_in_difficulty(n):
+    """Same gate budget and same distance to uniform: any measured
+    difference between them is the device, not the shape."""
+    a, b = (target(k, n) for k in MIRROR_PAIR)
+    _, ia = build_circuit(a)
+    _, ib = build_circuit(b)
+    assert ia["n_ry_logical"] == ib["n_ry_logical"]
+    assert ia["n_cx"] == ib["n_cx"]
+    u = np.full(a.size, 1.0 / a.size)
+    assert tvd(a, u) == pytest.approx(tvd(b, u), abs=1e-12)
+    from grpy import wasserstein1_norm as w1n
+
+    assert w1n(a, u) == pytest.approx(w1n(b, u), abs=1e-12)
+
+
+def test_mirror_is_not_symmetric_itself():
+    p = target("lognormal_espejo", 6)
+    assert not np.allclose(p, p[::-1], atol=1e-3)
+
+
+def test_asymmetric_bimodal_breaks_symmetry_but_keeps_two_modes():
+    p = target("bimodal_asimetrica", 7)
+    assert not np.allclose(p, p[::-1], atol=1e-3)
+    # dos máximos locales separados por un valle
+    interior = p[1:-1]
+    peaks = [i + 1 for i in range(len(interior)) if p[i] < p[i + 1] > p[i + 2]]
+    assert len(peaks) >= 2, f"esperaba dos modas, encontré {len(peaks)}"
+    assert p[peaks[0]] > p[peaks[-1]], "el pico dominante debe ser el izquierdo"
+
+
+def test_design_is_a_clean_2x2():
+    """Symmetric cells symmetric, asymmetric cells asymmetric."""
+    n = 7
+    simetricas = {"gaussiana", "bimodal"}
+    for name in DESIGN_2X2:
+        p = target(name, n)
+        es_simetrica = np.allclose(p, p[::-1], atol=1e-6)
+        assert es_simetrica == (name in simetricas), name
+
+
+# --------------------------------------------------------- señal y suelo
+def test_signal_is_one_for_perfect_and_zero_for_uniform():
+    p = target("bimodal_asimetrica", 6)
+    u = np.full(p.size, 1.0 / p.size)
+    assert signal(p, p) == pytest.approx(1.0, abs=1e-12)
+    assert signal(p, u) == pytest.approx(0.0, abs=1e-12)
+
+
+@pytest.mark.parametrize("name", sorted(DENSITIES))
+def test_signal_is_comparable_across_shapes(name):
+    """Whatever the shape, uniform maps to 0 and exact maps to 1."""
+    p = target(name, 6)
+    u = np.full(p.size, 1.0 / p.size)
+    assert signal(p, u) == pytest.approx(0.0, abs=1e-12)
+    assert signal(p, p) == pytest.approx(1.0, abs=1e-12)
+
+
+def test_tvd_floor_grows_with_n_but_w1_floor_does_not():
+    """The reason W1 is the primary metric of the scaling study."""
+    floors = {n: sampling_floor(target("gaussiana", n), 4096, repeats=40) for n in (3, 6, 9)}
+    assert floors[9]["tvd_floor"] > 4 * floors[3]["tvd_floor"]
+    w = [floors[n]["w1_norm_floor"] for n in (3, 6, 9)]
+    assert max(w) < 2 * min(w), f"el suelo de W1 debería ser plano, salió {w}"
+
+
+def test_more_shots_lower_floor():
+    p = target("lognormal", 6)
+    assert (
+        sampling_floor(p, 16384, repeats=40)["tvd_floor"]
+        < sampling_floor(p, 1024, repeats=40)["tvd_floor"]
+    )
+
+
+def test_shots_formula_predicts_the_measured_floor():
+    """The budgeting helper has to be right or the sweep is mis-sized."""
+    for n in (5, 7, 9):
+        s = shots_for_tvd_floor(n, 0.02)
+        got = sampling_floor(target("gaussiana", n), s, repeats=40)["tvd_floor"]
+        assert 0.012 < got < 0.028, (n, s, got)

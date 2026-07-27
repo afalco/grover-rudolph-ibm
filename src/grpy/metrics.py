@@ -68,10 +68,82 @@ def counts_to_probs(counts: dict[str, int], n: int) -> np.ndarray:
     return probs / total
 
 
-def report(ideal, measured, *, n: int | None = None) -> dict[str, float]:
-    """All metrics at once, for dumping into a results JSON."""
+def signal(ideal, measured) -> float:
+    """Fraction of the distribution's structure that survived, on W1.
+
+        S = 1 - W1n(ideal, measured) / W1n(ideal, uniform)
+
+    1.0 is a perfect preparation; 0.0 means the result is as far from the
+    target as a flat distribution would be, i.e. the circuit no longer
+    carries any information about the density.
+
+    Two normalisations are happening at once, and both are necessary. The
+    denominator makes shapes comparable -- the five densities are not
+    equally distinguishable from uniform, so raw distances cannot be
+    compared across them. Building on W1 rather than TVD makes register
+    sizes comparable, because W1's sampling floor is flat in n while TVD's
+    grows like sqrt(2**n / shots).
+    """
+    ideal = _as_prob(ideal)
+    uniform = np.full(ideal.size, 1.0 / ideal.size)
+    reference = wasserstein1_norm(ideal, uniform)
+    if reference <= 0:
+        return float("nan")
+    return 1.0 - wasserstein1_norm(ideal, measured) / reference
+
+
+def sampling_floor(
+    ideal, shots: int, *, repeats: int = 200, seed: int = 20260727
+) -> dict[str, float]:
+    """What each metric reads for a PERFECT circuit, given finite shots.
+
+    Draws `repeats` multinomial samples of size `shots` from the ideal
+    distribution and averages each metric over them. Nothing here is noisy
+    except the sampling, so whatever comes back is the floor below which a
+    measurement cannot distinguish hardware error from counting statistics.
+
+    Always plot this alongside TVD. At n = 9 with 4096 shots the TVD floor
+    is about 0.136 -- larger than most of the hardware effect being looked
+    for -- so a TVD-versus-n curve without its floor drawn on the same axes
+    is not interpretable.
+    """
+    ideal = _as_prob(ideal)
+    rng = np.random.default_rng(seed)
+    t = w = s = 0.0
+    for _ in range(repeats):
+        sampled = rng.multinomial(shots, ideal) / shots
+        t += tvd(ideal, sampled)
+        w += wasserstein1_norm(ideal, sampled)
+        s += signal(ideal, sampled)
     return {
+        "tvd_floor": t / repeats,
+        "w1_norm_floor": w / repeats,
+        "signal_ceiling": s / repeats,
+        "shots": shots,
+        "repeats": repeats,
+    }
+
+
+def shots_for_tvd_floor(n: int, target_floor: float = 0.02) -> int:
+    """Shots needed to hold the TVD sampling floor at `target_floor`.
+
+    The floor scales as c*sqrt(2**n / shots); c ~ 0.385 was calibrated
+    empirically on these densities. Grows with 2**n, which is why a
+    constant-shot sweep in n measures mostly counting statistics.
+    """
+    if target_floor <= 0:
+        raise ValueError("target_floor must be positive")
+    return int(np.ceil(0.385**2 * 2**n / target_floor**2))
+
+
+def report(ideal, measured, *, shots: int | None = None) -> dict[str, float]:
+    """All metrics at once, for dumping into a results JSON."""
+    out = {
         "tvd": tvd(ideal, measured),
         "w1": wasserstein1(ideal, measured),
         "w1_norm": wasserstein1_norm(ideal, measured),
+        "signal": signal(ideal, measured),
     }
+    if shots is not None:
+        out.update(sampling_floor(ideal, shots, repeats=60))
+    return out

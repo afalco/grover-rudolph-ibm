@@ -53,11 +53,59 @@ def bimodal(x, mu1: float = 0.25, mu2: float = 0.75, sigma: float = 0.083):
     )
 
 
+def lognormal_espejo(x, mu: float = 0.0, sigma: float = 0.8):
+    """Log-normal reflected about the centre: heavy tail to the LEFT.
+
+    This is the control for the hardware-bias hypothesis. It is the same
+    computational problem as `lognormal` mirrored, so the two produce an
+    identical gate count and an identical distance to the uniform. Any
+    difference measured between them therefore comes from the device
+    preferring one direction, not from one shape being harder.
+    """
+    return lognormal(1.0 - np.asarray(x, dtype=float), mu=mu, sigma=sigma)
+
+
+def bimodal_asimetrica(
+    x,
+    w1: float = 0.75,
+    mu1: float = 0.20,
+    sigma1: float = 0.06,
+    w2: float = 0.25,
+    mu2: float = 0.68,
+    sigma2: float = 0.10,
+):
+    """Two peaks of unequal weight, width and spacing.
+
+    Completes the 2x2 design: it keeps the bimodality of `bimodal` while
+    breaking its symmetry, so that "bimodal" and "symmetric" stop being
+    confounded the way they are in the original three-distribution study.
+    """
+    x = np.asarray(x, dtype=float)
+    return w1 * np.exp(-((x - mu1) ** 2) / (2.0 * sigma1**2)) + w2 * np.exp(
+        -((x - mu2) ** 2) / (2.0 * sigma2**2)
+    )
+
+
+# The 2x2 factorial design of the protocol, plus the mirror control.
+#
+#              unimodal              bimodal
+#   simétrica  gaussiana             bimodal
+#   asimétrica lognormal             bimodal_asimetrica
+#
+#   control    lognormal_espejo  (pareja exacta de lognormal, reflejada)
 DENSITIES: dict[str, Callable] = {
     "gaussiana": gaussian,
     "lognormal": lognormal,
+    "lognormal_espejo": lognormal_espejo,
     "bimodal": bimodal,
+    "bimodal_asimetrica": bimodal_asimetrica,
 }
+
+#: The 2x2 cells only, without the mirror control.
+DESIGN_2X2 = ("gaussiana", "lognormal", "bimodal", "bimodal_asimetrica")
+
+#: The matched pair that tests for a directional hardware bias.
+MIRROR_PAIR = ("lognormal", "lognormal_espejo")
 
 
 def discretise(density: Callable, n: int) -> np.ndarray:
