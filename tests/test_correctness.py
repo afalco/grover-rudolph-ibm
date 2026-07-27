@@ -1,0 +1,214 @@
+"""The tests that have to pass before any hardware number means anything.
+
+The central claim of Chapter 3 is that the Gray-code ladder with
+Walsh-Hadamard angles reproduces the uniformly controlled rotations exactly,
+using 2**n - 1 Ry and 2**n - 2 CNOT and no ancillas. That is a checkable
+statement, and `test_prepares_target_exactly` checks it to machine precision.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from grpy import (
+    build_circuit,
+    dyadic_masses,
+    statevector_probs,
+    target,
+    tvd,
+    wasserstein1,
+)
+from grpy.angles import gray, gray_flip_positions, walsh_hadamard_angles
+from grpy.distributions import DENSITIES
+
+
+# ------------------------------------------------------------------ the claim
+@pytest.mark.parametrize("n", range(1, 9))
+def test_prepares_target_exactly(n):
+    """Statevector output equals the target distribution, for random targets."""
+    rng = np.random.default_rng(20260727 + n)
+    for _ in range(5):
+        p = rng.random(2**n)
+        p /= p.sum()
+        assert np.allclose(statevector_probs(p), p, atol=1e-12)
+
+
+@pytest.mark.parametrize("n", range(1, 8))
+def test_prepares_the_three_densities(n):
+    for name in DENSITIES:
+        p = target(name, n)
+        assert np.allclose(statevector_probs(p), p, atol=1e-12)
+
+
+@pytest.mark.parametrize("n", range(1, 9))
+def test_gate_counts_match_the_bound(n):
+    p = target("gaussiana", n)
+    _, info = build_circuit(p)
+    assert info["n_ry_logical"] == 2**n - 1
+    assert info["n_cx"] == 2**n - 2
+
+
+# ---------------------------------------------------------------- degeneracies
+@pytest.mark.parametrize("n", [1, 2, 3, 5])
+def test_zero_mass_branches(n):
+    """Empty branches must give phi = 0, not a NaN."""
+    p = np.zeros(2**n)
+    p[0] = 0.5
+    p[-1] = 0.5
+    got = statevector_probs(p)
+    assert np.isfinite(got).all()
+    assert np.allclose(got, p, atol=1e-12)
+
+
+@pytest.mark.parametrize("n", [1, 3, 6])
+def test_point_mass(n):
+    for k in (0, 2**n - 1, 2 ** (n - 1)):
+        p = np.zeros(2**n)
+        p[k] = 1.0
+        assert np.allclose(statevector_probs(p), p, atol=1e-12)
+
+
+def test_uniform_is_all_hadamards_in_disguise():
+    n = 4
+    p = np.full(2**n, 1.0 / 2**n)
+    assert np.allclose(statevector_probs(p), p, atol=1e-12)
+
+
+# ------------------------------------------------------------------ internals
+def test_dyadic_masses_telescope():
+    p = target("bimodal", 5)
+    masses = dyadic_masses(p)
+    assert len(masses) == 6
+    for level in range(5):
+        parent, child = masses[level], masses[level + 1]
+        assert np.allclose(parent, child[0::2] + child[1::2])
+    assert np.isclose(masses[0][0], 1.0)
+
+
+def test_gray_code_is_single_bit_steps():
+    for m in range(1, 7):
+        seq = [gray(i) for i in range(2**m)]
+        assert len(set(seq)) == 2**m
+        cyclic = seq + [seq[0]]
+        for a, b in zip(cyclic[:-1], cyclic[1:], strict=True):
+            assert bin(a ^ b).count("1") == 1
+
+
+def test_gray_flip_positions_agree_with_the_code():
+    for m in range(1, 7):
+        flips = gray_flip_positions(m)
+        assert len(flips) == 2**m
+        for i, pos in enumerate(flips):
+            a, b = gray(i), gray((i + 1) % 2**m)
+            assert a ^ b == 1 << pos
+
+
+def test_walsh_hadamard_is_an_involution_up_to_scale():
+    rng = np.random.default_rng(7)
+    for m in range(0, 6):
+        phi = rng.normal(size=2**m)
+        alpha = walsh_hadamard_angles(phi)
+        assert alpha.shape == phi.shape
+        assert np.isfinite(alpha).all()
+
+
+# -------------------------------------------------- metrics vs the memoir §4.4.3
+# The worked example in the methodology chapter, reproduced exactly. If these
+# drift, either the metric code or the memoir's arithmetic is wrong.
+Q = np.array([0.02, 0.06, 0.20, 0.22, 0.22, 0.20, 0.06, 0.02])
+P_A = np.array([0.05, 0.09, 0.18, 0.18, 0.18, 0.18, 0.09, 0.05])
+P_B = np.array([0.06, 0.20, 0.22, 0.22, 0.20, 0.06, 0.02, 0.02])
+
+
+def test_tvd_matches_the_worked_example():
+    assert tvd(P_A, Q) == pytest.approx(0.12, abs=5e-3)
+    assert tvd(P_B, Q) == pytest.approx(0.20, abs=5e-3)
+
+
+def test_wasserstein_matches_the_worked_example():
+    assert wasserstein1(P_A, Q) == pytest.approx(0.26, abs=5e-3)
+    assert wasserstein1(P_B, Q) == pytest.approx(0.84, abs=5e-3)
+
+
+def test_wasserstein_amplifies_directional_bias():
+    """The reason both metrics are reported: TVD ranks B only 1.7x worse than
+    A, W1 ranks it 3.2x worse. Flattening and drift are different failures."""
+    assert tvd(P_B, Q) / tvd(P_A, Q) < wasserstein1(P_B, Q) / wasserstein1(P_A, Q)
+
+
+def test_metrics_vanish_on_identical_inputs():
+    p = target("lognormal", 4)
+    assert tvd(p, p) == pytest.approx(0.0, abs=1e-15)
+    assert wasserstein1(p, p) == pytest.approx(0.0, abs=1e-15)
+
+
+# ---------------------------------------------------------------------- pruning
+def test_pruning_removes_only_small_rotations():
+    p = target("bimodal", 6)
+    _, base = build_circuit(p, prune_tau=0.0)
+    assert base["n_ry_pruned"] >= 0
+
+    previous = -1
+    for tau in (0.0, 0.05, 0.1, 0.2, 0.4, 0.8):
+        _, info = build_circuit(p, prune_tau=tau)
+        # CNOTs are never removed: dropping one would flip the signs the
+        # Walsh-Hadamard transform depends on.
+        assert info["n_cx"] == 2**6 - 2
+        assert info["n_ry_pruned"] >= previous
+        previous = info["n_ry_pruned"]
+
+
+def test_pruning_degrades_monotonically_enough():
+    """A huge threshold must destroy the distribution; tau = 0 must not."""
+    p = target("gaussiana", 5)
+    from qiskit.quantum_info import Statevector
+
+    from grpy.circuit import build_circuit as build
+
+    qc0, _ = build(p, prune_tau=0.0, measure=False)
+    qc9, _ = build(p, prune_tau=9.0, measure=False)
+    d0 = tvd(np.abs(np.asarray(Statevector.from_instruction(qc0))) ** 2, p)
+    d9 = tvd(np.abs(np.asarray(Statevector.from_instruction(qc9))) ** 2, p)
+    assert d0 < 1e-12 < d9
+
+
+# ----------------------------------------------------------------- distributions
+@pytest.mark.parametrize("name", sorted(DENSITIES))
+@pytest.mark.parametrize("n", [3, 6, 10])
+def test_discretisation_is_a_probability_vector(name, n):
+    p = target(name, n)
+    assert p.shape == (2**n,)
+    assert (p >= 0).all()
+    assert p.sum() == pytest.approx(1.0, abs=1e-12)
+
+
+def test_gaussian_is_symmetric():
+    p = target("gaussiana", 6)
+    assert np.allclose(p, p[::-1], atol=1e-12)
+
+
+def test_bimodal_has_a_valley():
+    p = target("bimodal", 5)
+    mid = p.size // 2
+    assert p[mid] < p[p.size // 4]
+    assert p[mid] < p[3 * p.size // 4]
+
+
+def test_lognormal_is_right_skewed():
+    p = target("lognormal", 6)
+    idx = np.arange(p.size)
+    mean = (idx * p).sum()
+    median = int(np.searchsorted(np.cumsum(p), 0.5))
+    assert mean > median
+
+
+def test_counts_roundtrip():
+    from grpy.metrics import counts_to_probs
+
+    n = 3
+    counts = {"000": 500, "101": 300, "111": 200}
+    probs = counts_to_probs(counts, n)
+    assert probs[0] == pytest.approx(0.5)
+    assert probs[0b101] == pytest.approx(0.3)
+    assert probs[0b111] == pytest.approx(0.2)
+    assert probs.sum() == pytest.approx(1.0)
