@@ -58,11 +58,30 @@ pip install -e ".[dev,ibm]"
 pytest
 ```
 
-Para hardware, copiar `.env.example` a `.env` y poner un token de [quantum.cloud.ibm.com](https://quantum.cloud.ibm.com). El Open Plan es gratuito.
+### Credenciales de IBM
+
+Si ya tienes una cuenta guardada en `~/.qiskit/qiskit-ibm.json` — la que escribe `QiskitRuntimeService.save_account()` — **no hay que hacer nada**. `QiskitRuntimeService()` la lee sola, y es lo que hacen los scripts. El `.env` es solo una alternativa por variables de entorno.
+
+Antes de gastar un solo minuto, comprobar el acceso:
+
+```bash
+python experiments/check_ibm_access.py
+```
+
+Verifica la cuenta, el canal, la cuota y los backends disponibles, **sin imprimir nunca el token**.
+
+> **Cuidado con los tokens antiguos.** IBM Quantum Platform Classic y su canal `ibm_quantum` se retiraron el 1 de julio de 2025. Un token de antes de esa fecha no funciona, por muy válido que parezca, y el historial de trabajos asociado ya no existe.
+>
+> Peor aún: `QiskitRuntimeService.saved_accounts()` **descarta esas entradas en silencio**. Un fichero que solo contenga una cuenta `ibm_quantum` se reporta como diccionario vacío, es decir, como si nunca hubieras guardado nada. Son dos problemas distintos con dos soluciones distintas, así que `check_ibm_access.py` lee el JSON en crudo además de preguntar a la librería, y distingue "no hay cuenta" de "la cuenta que hay ya no sirve".
+>
+> Si es tu caso: nueva API key en [quantum.cloud.ibm.com](https://quantum.cloud.ibm.com) y `save_account(channel='ibm_quantum_platform', token=..., instance=<CRN>, overwrite=True)`.
 
 ## Uso
 
 ```bash
+# comprobar credenciales, canal y cuota antes de nada
+python experiments/check_ibm_access.py
+
 # validar la reimplementación contra el Capítulo 5
 python experiments/00_reproduce_memoir.py
 
