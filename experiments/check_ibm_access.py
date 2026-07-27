@@ -131,18 +131,33 @@ def main() -> int:
     print("\n=== usage ===")
     try:
         usage = service.usage()
-        for period in usage.get("byInstance", []) or []:
-            used = period.get("usage", 0)
-            limit = period.get("quota")
-            line = f"  {period.get('instance', '?')}: {used}s used"
-            if limit:
-                line += f" of {limit}s  ({100*used/limit:.1f}%)"
-            print(line)
-        if not usage.get("byInstance"):
-            print(f"  {usage}")
     except Exception as exc:  # noqa: BLE001
         print(f"  not reported by this plan/version ({type(exc).__name__})")
         print("  check https://quantum.cloud.ibm.com for the current balance")
+        usage = None
+
+    if usage:
+        # Shape seen on the Open Plan (July 2026):
+        #   usage_consumed_seconds / usage_limit_seconds / usage_remaining_seconds
+        # Older clients returned a "byInstance" list instead, so handle both.
+        used = usage.get("usage_consumed_seconds")
+        limit = usage.get("usage_limit_seconds")
+        left = usage.get("usage_remaining_seconds")
+        if used is not None and limit:
+            pct = 100.0 * used / limit
+            print(f"  {used} s used of {limit} s  ({pct:.1f}%)   {left} s remaining")
+            period = usage.get("usage_period") or {}
+            if period:
+                print(f"  window: {period.get('start_time','?')} -> {period.get('end_time','?')}")
+            if usage.get("usage_limit_reached"):
+                print("  !! quota exhausted for this window")
+            elif left is not None and left < 60:
+                print("  !! under a minute left; do not start a sweep")
+        elif usage.get("byInstance"):
+            for entry in usage["byInstance"]:
+                print(f"  {entry.get('instance','?')}: {entry.get('usage',0)}s")
+        else:
+            print(f"  unrecognised shape: {usage}")
 
     # ------------------------------------------------------- the hardware
     print("\n=== backends ===")

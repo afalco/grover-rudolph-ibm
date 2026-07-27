@@ -35,9 +35,9 @@ class Estimate:
 
     def __str__(self) -> str:
         return (
-            f"{self.circuits} circuit(s) x {self.shots} shots "
-            f"~ {self.seconds:.1f} s of QPU time "
-            f"({self.per_circuit_us:.1f} us per shot per circuit)"
+            f"{self.circuits} circuito(s), hasta {self.shots:,} disparos cada uno "
+            f"~ {self.seconds:.1f} s de QPU "
+            f"({self.per_circuit_us:.1f} us por disparo en el más largo)"
         )
 
 
@@ -56,17 +56,30 @@ def circuit_duration_us(circuit) -> float:
     return total_ns / 1_000.0
 
 
-def estimate(circuits, shots: int) -> Estimate:
-    """QPU seconds for a batch of already-transpiled circuits."""
+def estimate(circuits, shots) -> Estimate:
+    """QPU seconds for a batch of already-transpiled circuits.
+
+    `shots` may be a single number, or one number per circuit. The per-circuit
+    form matters once shots are scaled with 2**n: charging every circuit the
+    largest shot count overstates the bill by a factor of several.
+    """
     if isinstance(circuits, (list, tuple)):
         durations = [circuit_duration_us(c) for c in circuits]
     else:
         durations = [circuit_duration_us(circuits)]
-    total_us = sum(d * shots for d in durations)
+
+    if isinstance(shots, (list, tuple)):
+        if len(shots) != len(durations):
+            raise ValueError(f"{len(shots)} shot counts for {len(durations)} circuits")
+        per_circuit = list(shots)
+    else:
+        per_circuit = [int(shots)] * len(durations)
+
+    total_us = sum(d * s for d, s in zip(per_circuit, durations, strict=True))
     seconds = total_us / 1e6 + JOB_OVERHEAD_S
     return Estimate(
         circuits=len(durations),
-        shots=shots,
+        shots=max(per_circuit) if per_circuit else 0,
         seconds=seconds,
         per_circuit_us=max(durations) if durations else 0.0,
     )

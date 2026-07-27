@@ -187,11 +187,11 @@ def main() -> int:
             f"prof={tqc.depth():<6} shots={plan[lab['n']]:,}"
         )
 
-    # El presupuesto se comprueba contra el circuito más caro y su número de
-    # disparos, que es donde se concentra el gasto.
-    worst = max(zip(circuits, labels, strict=True), key=lambda cl: cl[0].depth())
+    # Cada circuito con SUS disparos: cobrarlos todos al máximo exageraba el
+    # coste por un factor de varios.
+    per_circuit_shots = [plan[lab["n"]] for lab in labels]
     try:
-        guard(circuits, plan[worst[1]["n"]], limit_seconds=args.limit_seconds)
+        guard(circuits, per_circuit_shots, limit_seconds=args.limit_seconds)
     except BudgetExceeded as exc:
         print(f"\n[budget] no envío nada: {exc}")
         return 1
