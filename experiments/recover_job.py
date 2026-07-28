@@ -53,6 +53,44 @@ def open_job(job_id: str, attempts: int = 3):
     )
 
 
+def report_queue(job) -> None:
+    """Whatever IBM will tell us about when this thing is going to run.
+
+    A job can sit in QUEUED while `backend.status().pending_jobs` reads zero.
+    That counter is not a promise: Open Plan work is scheduled at the lowest
+    priority, so an empty visible queue only means nobody else is *waiting*,
+    not that the device is about to pick you up. The metrics below are the
+    only honest estimate available from the client.
+    """
+    try:
+        metrics = job.metrics() or {}
+    except Exception as exc:  # noqa: BLE001
+        print(f"  (sin métricas de cola: {type(exc).__name__})")
+        return
+
+    position = metrics.get("position_in_queue")
+    if position is not None:
+        print(f"  posición en cola: {position}")
+
+    ts = metrics.get("timestamps") or {}
+    for key, label in (
+        ("created", "creado"),
+        ("estimated_start_time", "arranque estimado"),
+        ("estimated_completion_time", "fin estimado"),
+    ):
+        value = metrics.get(key) or ts.get(key)
+        if value:
+            print(f"  {label}: {value}")
+
+    for key, label in (("usage", "uso"), ("qiskit_version", "versión qiskit")):
+        if metrics.get(key):
+            print(f"  {label}: {metrics[key]}")
+
+    session_id = getattr(job, "session_id", None)
+    if session_id:
+        print(f"  sesión/lote: {session_id}")
+
+
 def labels_from_job(job, names, ns):
     """Recover which circuit is which.
 
@@ -105,6 +143,8 @@ def main() -> int:
 
         status_name = getattr(status, "name", str(status))
         print(f"  estado: {status_name}")
+        if status_name in {"QUEUED", "INITIALIZING", "VALIDATING"}:
+            report_queue(job)
         if status_name in {"DONE", "COMPLETED"}:
             break
         if status_name in {"ERROR", "CANCELLED", "FAILED"}:

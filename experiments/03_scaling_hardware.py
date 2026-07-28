@@ -60,17 +60,66 @@ def shots_plan(ns, base_shots: int, floor: float | None) -> dict[int, int]:
     return {n: max(base_shots, shots_for_tvd_floor(n, floor)) for n in ns}
 
 
-def build_all(names, ns, backend, optimization_level: int = 3):
+def choose_layout(backend, n, seed, trials=8, reference="lognormal"):
+    """Pick one set of physical qubits, to be shared by every density at size n.
+
+    Without this, each circuit gets its own layout from a randomised heuristic,
+    and the gate counts wander by ~10% between runs of the *same* circuit. That
+    wrecks the mirror-pair control: lognormal and its reflection came out 7-13%
+    apart, which is the same size as the run-to-run noise, so a measured
+    difference between them could not be attributed to the device.
+
+    Fixing one layout per register size means that at a given n the only thing
+    differing between densities is the pattern of rotation angles. Uses the
+    density with no exactly-zero angles as the reference, since it is the one
+    that actually needs the connectivity.
+    """
+    qc, _ = build_circuit(target(reference, n))
+    best, best_cost = None, None
+    for trial in range(trials):
+        tqc = transpile(
+            qc, backend=backend, optimization_level=3, seed_transpiler=seed + trial
+        )
+        cost = sum(v for k, v in tqc.count_ops().items() if k in {"cz", "ecr", "rzz"})
+        if best_cost is None or cost < best_cost:
+            best, best_cost = tqc, cost
+    try:
+        return list(best.layout.initial_index_layout(filter_ancillas=True)), best_cost
+    except Exception:  # noqa: BLE001
+        return None, best_cost
+
+
+def build_all(names, ns, backend, seed, optimization_level: int = 3, share_layout=True):
     """Transpile every (distribution, n) pair against the real backend Target."""
+    layouts = {}
+    if share_layout:
+        for n in ns:
+            layout, cost = choose_layout(backend, n, seed)
+            layouts[n] = layout
+            print(f"  layout compartido n={n}: {cost} puertas 2q de referencia")
+
     circuits, labels = [], []
     for name in names:
         for n in ns:
             p = target(name, n)
             qc, _ = build_circuit(p)
             qc.name = f"{name}_n{n}"
-            tqc = transpile(qc, backend=backend, optimization_level=optimization_level)
+            tqc = transpile(
+                qc,
+                backend=backend,
+                optimization_level=optimization_level,
+                seed_transpiler=seed,
+                initial_layout=layouts.get(n),
+            )
             circuits.append(tqc)
-            labels.append({"distribution": name, "n": n, "ideal": p.tolist()})
+            labels.append(
+                {
+                    "distribution": name,
+                    "n": n,
+                    "ideal": p.tolist(),
+                    "initial_layout": layouts.get(n),
+                }
+            )
     return circuits, labels
 
 
@@ -104,7 +153,18 @@ def main() -> int:
         default=120.0,
         help="refuse to submit if the estimate exceeds this",
     )
+    ap.add_argument("--seed", type=int, default=20260728, help="semilla del transpilador")
+    ap.add_argument(
+        "--no-share-layout",
+        action="store_true",
+        help="dejar que cada circuito elija su layout (rompe el control del par espejo)",
+    )
     ap.add_argument("--dry-run", action="store_true", help="cost the job, submit nothing")
+    ap.add_argument(
+        "--detach",
+        action="store_true",
+        help="enviar, imprimir el job id y salir; recoger luego con recover_job.py",
+    )
     args = ap.parse_args()
 
     ns = list(range(args.min_n, args.max_n + 1))
@@ -145,7 +205,7 @@ def main() -> int:
 
     # ------------------------------------------------------------- hardware path
     try:
-        from qiskit_ibm_runtime import Batch, QiskitRuntimeService, SamplerV2
+        from qiskit_ibm_runtime import QiskitRuntimeService, SamplerV2
     except ImportError:
         print("qiskit-ibm-runtime is required. pip install -e '.[ibm]'")
         return 1
@@ -179,7 +239,11 @@ def main() -> int:
         print(f"n={max(ns)} excede los {backend.num_qubits} cúbits del dispositivo")
         return 1
 
-    circuits, labels = build_all(args.distributions, ns, backend)
+    print("\neligiendo layout compartido por tamaño de registro:")
+    circuits, labels = build_all(
+        args.distributions, ns, backend, args.seed, share_layout=not args.no_share_layout
+    )
+    print()
     for tqc, lab in zip(circuits, labels, strict=True):
         two_q = sum(v for k, v in tqc.count_ops().items() if k in {"cz", "ecr", "rzz"})
         print(
@@ -197,18 +261,36 @@ def main() -> int:
         return 1
 
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    pubs = [(tqc,) for tqc in circuits]
-    with Batch(backend=backend) as batch:
-        sampler = SamplerV2(mode=batch)
-        # Shots per PUB so that each register size gets its own budget.
-        job = sampler.run(
-            [(tqc, None, plan[lab["n"]]) for tqc, lab in zip(circuits, labels, strict=True)]
-            if args.floor
-            else pubs,
-            shots=None if args.floor else args.shots,
-        )
-        print(f"job id: {job.job_id()}  -- esperando resultados")
-        result = job.result()
+
+    # Sin Batch, a propósito.
+    #
+    # Un Batch agrupa varios trabajos para que compartan una ventana de
+    # asignación. Aquí solo hay UN trabajo, con los 35 circuitos dentro, así
+    # que el lote no aporta nada y sí añade un ciclo de vida que puede dejar
+    # el trabajo esperando una ventana que nunca se abre si el cliente se cae.
+    # Nos pasó: 14 horas en cola, cero segundos de uso, sin posición asignada.
+    sampler = SamplerV2(mode=backend)
+    if args.floor:
+        # Disparos por PUB, para que cada tamaño de registro tenga su propio
+        # presupuesto y el suelo de muestreo salga constante.
+        pubs = [
+            (tqc, None, plan[lab["n"]])
+            for tqc, lab in zip(circuits, labels, strict=True)
+        ]
+        job = sampler.run(pubs)
+    else:
+        job = sampler.run([(tqc,) for tqc in circuits], shots=args.shots)
+
+    job_id = job.job_id()
+    print(f"\njob id: {job_id}")
+    print("Si esta terminal se corta, NO relances: recupera con")
+    print(f"  python experiments/recover_job.py {job_id} --wait\n")
+
+    if args.detach:
+        print("enviado; saliendo sin esperar")
+        return 0
+
+    result = job.result()
 
     # Write raw counts before doing anything else with them.
     RAW.mkdir(parents=True, exist_ok=True)
@@ -221,6 +303,8 @@ def main() -> int:
         "floor_target": args.floor,
         "fractional_gates": args.fractional,
         "optimization_level": 3,
+        "seed_transpiler": args.seed,
+        "shared_layout": not args.no_share_layout,
         "qiskit_versions": {},
         "runs": [],
     }
