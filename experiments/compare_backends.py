@@ -88,7 +88,12 @@ def main() -> int:
             one_q = gate_errors(backend, ("sx", "x"))
             readout = gate_errors(backend, ("measure",))
             t1s, t2s = coherence(backend)
-            queued = getattr(backend.status(), "pending_jobs", "?")
+            state = backend.status()
+            queued = getattr(state, "pending_jobs", "?")
+            msg = str(getattr(state, "status_msg", "") or "?")
+            if msg.lower() != "active":
+                print(f"{backend.name:<16} FUERA DE SERVICIO: {msg}")
+                continue
         except Exception as exc:  # noqa: BLE001
             print(f"{backend.name:<16} no pude leer la calibración: {type(exc).__name__}")
             continue

@@ -105,6 +105,30 @@ git add -A && git commit -m "Barrido de escalado en ibm_kingston"
 
 ---
 
+## Antes de cualquier envío: ¿está la máquina en servicio?
+
+```bash
+python experiments/compare_backends.py
+```
+
+**Este es el primer comando, no el tercero.** Un dispositivo en mantenimiento sigue reportando `operational=True`; lo que lo delata es `status_msg`. Si no está `active`, cualquier envío rebota con el error genérico 1245, que no menciona el mantenimiento por ninguna parte y manda a buscar la causa a cualquier otro sitio.
+
+### Registro del 28 de julio de 2026
+
+Las tres QPU disponibles en el Open Plan —Kingston, Fez y Marrakesh— entraron en mantenimiento simultáneo. Síntomas observados, todos con la misma causa:
+
+| Síntoma | Cuándo |
+|---|---|
+| Trabajo enviado el día anterior, 15 h en `QUEUED`, `quantum_seconds: 0`, sin posición ni arranque estimado | la máquina entró en mantenimiento con él en cola |
+| `job.cancel()` colgado 45 s desde el cliente | lectura de estado OK, escritura no |
+| `Internal error cancelling job` desde el panel web | el trabajo quedó en estado inconsistente |
+| `HTTP 500` al enviar, seis trabajos creados en `ERROR` | el cliente reintenta; todos con 1245 |
+| `Error code 1245; Error queueing job` | mensaje genérico, no dice "mantenimiento" |
+
+Coste total: **0 segundos de cuota**. Un trabajo que no llega a ejecutar no consume nada.
+
+Conviene recogerlo en la memoria, en las limitaciones del protocolo. No como anécdota sino como dato sobre el estado de la computación cuántica en la nube: la disponibilidad no está garantizada, los tres dispositivos de un plan pueden caer a la vez, y la plataforma no distingue en sus errores entre "tu petición es inválida" y "la máquina no está".
+
 ## Si algo va mal
 
 **El trabajo se queda en cola mucho tiempo.** Normal en el Open Plan. El script espera; puedes cortarlo con Ctrl-C y recuperar los resultados luego con el `job id` que imprime:

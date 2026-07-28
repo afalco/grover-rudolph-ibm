@@ -227,13 +227,23 @@ def main() -> int:
 
     status = backend.status()
     family = (backend.configuration().processor_type or {}).get("family", "?")
+    # `operational` sigue valiendo True mientras el dispositivo está en
+    # mantenimiento; lo que lo delata es status_msg. Mirar solo el booleano
+    # deja pasar envíos a una máquina que no va a atenderlos.
+    message = str(getattr(status, "status_msg", "") or "")
     print(
         f"backend: {backend.name}  {backend.num_qubits} cúbits  {family}  "
         f"cola: {getattr(status, 'pending_jobs', '?')}  "
-        f"operativo: {getattr(status, 'operational', '?')}"
+        f"operativo: {getattr(status, 'operational', '?')}  "
+        f"estado: {message or '?'}"
     )
-    if not getattr(status, "operational", True):
-        print("el dispositivo no está operativo ahora mismo; abortando")
+    if not getattr(status, "operational", True) or message.lower() != "active":
+        print(
+            f"\nEl dispositivo no está en servicio (estado: {message or 'desconocido'}).\n"
+            "Enviar ahora deja el trabajo esperando a que vuelva, que puede ser\n"
+            "horas. Elige otro con --backend, o mira cuál está activo:\n"
+            "  python experiments/compare_backends.py"
+        )
         return 1
     if max(ns) > backend.num_qubits:
         print(f"n={max(ns)} excede los {backend.num_qubits} cúbits del dispositivo")

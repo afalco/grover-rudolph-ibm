@@ -33,7 +33,7 @@ def status_name(job) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--limit", type=int, default=10)
+    ap.add_argument("--limit", type=int, default=50)
     ap.add_argument(
         "--cancel-queued",
         action="store_true",
@@ -106,7 +106,17 @@ def main() -> int:
         print(f"\nEN VUELO ({len(queued)}): " + ", ".join(j.job_id() for j in queued))
         print("Si hay más de uno del mismo barrido, sobran: cancela los repetidos.")
     else:
-        print("\nNinguno en vuelo. Es seguro enviar.")
+        # El alcance importa: si el listado se trunca, "ninguno en vuelo" solo
+        # habla de la ventana consultada, no de la cuenta. Un trabajo antiguo
+        # atascado puede haber quedado fuera y seguir ocupando plaza.
+        print(f"\nNinguno en vuelo entre los {len(jobs)} más recientes.")
+        if len(jobs) >= args.limit:
+            print(
+                f"El listado se ha truncado en {args.limit}. Puede haber trabajos\n"
+                "más antiguos aún activos: repite con --limit mayor antes de fiarte."
+            )
+        else:
+            print("Es el historial completo: seguro enviar.")
 
     if args.cancel_queued and queued:
         reply = input(f"\n¿cancelar los {len(queued)} en cola? [y/N] ").strip().lower()
