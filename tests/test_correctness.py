@@ -12,6 +12,7 @@ import pytest
 
 from grpy import (
     build_circuit,
+    counts_to_probs,
     dyadic_masses,
     statevector_probs,
     target,
@@ -203,8 +204,6 @@ def test_lognormal_is_right_skewed():
 
 
 def test_counts_roundtrip():
-    from grpy.metrics import counts_to_probs
-
     n = 3
     counts = {"000": 500, "101": 300, "111": 200}
     probs = counts_to_probs(counts, n)
@@ -320,3 +319,159 @@ def test_shots_formula_predicts_the_measured_floor():
         s = shots_for_tvd_floor(n, 0.02)
         got = sampling_floor(target("gaussiana", n), s, repeats=40)["tvd_floor"]
         assert 0.012 < got < 0.028, (n, s, got)
+
+
+# ======================================================= análisis de hardware
+from grpy import hardware  # noqa: E402
+
+
+def _fake_record(n=4, drift_left=0.0, drift_right=0.0):
+    """Registro sintético con una deriva de Hamming controlada.
+
+    Construye counts desplazando masa hacia |0..0> en la cantidad pedida, para
+    poder comprobar que las funciones miden lo que dicen medir.
+    """
+    runs = {}
+    for name, drift in (("lognormal", drift_left), ("lognormal_espejo", drift_right)):
+        ideal = target(name, n)
+        measured = ideal.copy()
+        if drift:
+            # mueve una fracción de la masa al estado |0...0>
+            measured = (1 - drift) * measured
+            measured[0] += drift
+        counts = {format(k, f"0{n}b"): int(round(v * 100000)) for k, v in enumerate(measured)}
+        counts = {k: v for k, v in counts.items() if v > 0}
+        runs[(name, n)] = {
+            "distribution": name,
+            "n": n,
+            "ideal": ideal,
+            "measured": counts_to_probs(counts, n),
+            "counts": counts,
+            "shots": sum(counts.values()),
+        }
+    return {"meta": {}, "runs": runs}
+
+
+def test_mean_hamming_counts_ones():
+    n = 3
+    p = np.zeros(2**n)
+    p[0b111] = 1.0
+    assert hardware.mean_hamming(p) == pytest.approx(3.0)
+    p = np.zeros(2**n)
+    p[0b000] = 1.0
+    assert hardware.mean_hamming(p) == pytest.approx(0.0)
+    p = np.full(2**n, 1.0 / 2**n)
+    assert hardware.mean_hamming(p) == pytest.approx(n / 2)
+
+
+def test_drift_is_zero_without_error():
+    rec = _fake_record(n=4)
+    for run in rec["runs"].values():
+        assert hardware.hamming_drift(run["ideal"], run["measured"]) == pytest.approx(0.0, abs=1e-3)
+
+
+def test_drift_is_negative_when_mass_falls_to_zero_state():
+    """Mover masa a |0...0> tiene que dar deriva negativa, no positiva."""
+    rec = _fake_record(n=4, drift_left=0.0, drift_right=0.30)
+    left = rec["runs"][("lognormal", 4)]
+    right = rec["runs"][("lognormal_espejo", 4)]
+    assert hardware.hamming_drift(left["ideal"], left["measured"]) == pytest.approx(0.0, abs=1e-3)
+    assert hardware.hamming_drift(right["ideal"], right["measured"]) < -0.5
+
+
+def test_mirror_contrast_reports_the_gap():
+    rec = _fake_record(n=4, drift_left=0.0, drift_right=0.30)
+    rows = hardware.mirror_contrast(rec)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["signal_a"] > row["signal_b"], "el miembro sin deriva debe conservar más señal"
+    assert row["gap"] > 0
+    assert row["drift_b"] < row["drift_a"]
+
+
+def test_summarise_has_a_row_per_run():
+    rec = _fake_record(n=4, drift_right=0.1)
+    rows = hardware.summarise(rec)
+    assert len(rows) == 2
+    for row in rows:
+        assert {"distribution", "n", "tvd", "signal", "hamming_drift"} <= set(row)
+
+
+def test_n_star_finds_the_collapse():
+    """Señal que cae por debajo del umbral: n_star lo detecta; si no, None."""
+    rec = {"meta": {}, "runs": {}}
+    n_vals = [3, 4, 5]
+    drifts = {3: 0.0, 4: 0.0, 5: 0.9}   # colapsa en n=5
+    for n in n_vals:
+        ideal = target("lognormal_espejo", n)
+        measured = (1 - drifts[n]) * ideal
+        measured[0] += drifts[n]
+        counts = {format(k, f"0{n}b"): int(round(v * 100000)) for k, v in enumerate(measured)}
+        counts = {k: v for k, v in counts.items() if v > 0}
+        rec["runs"][("lognormal_espejo", n)] = {
+            "distribution": "lognormal_espejo", "n": n, "ideal": ideal,
+            "measured": counts_to_probs(counts, n), "counts": counts,
+        }
+    assert hardware.n_star(rec, "lognormal_espejo", threshold=0.10) == 5
+    assert hardware.n_star(rec, "lognormal_espejo", threshold=-99.0) is None
+
+
+def test_real_record_if_present():
+    """Si el registro real está commiteado, comprobar sus invariantes."""
+    import pathlib
+
+    raw = pathlib.Path(__file__).resolve().parents[1] / "data" / "raw"
+    files = sorted(raw.glob("hardware_*.json"))
+    if not files:
+        pytest.skip("todavía no hay registro de hardware")
+    rec = hardware.load(files[-1])
+    rows = hardware.summarise(rec)
+    assert rows, "el registro no tiene ejecuciones"
+    for row in rows:
+        assert 0.0 <= row["tvd"] <= 1.0
+        assert 0.0 <= row["hamming_ideal"] <= row["n"]
+        assert 0.0 <= row["hamming_measured"] <= row["n"]
+
+
+def test_bias_excess_removes_the_mixing_component():
+    """Una distribución que se mezcla hacia la uniforme no debe contar como sesgo."""
+    n = 4
+    ideal = np.zeros(2**n)
+    ideal[0b1111] = 1.0                      # peso ideal 4, muy por encima de n/2=2
+    uniform = np.full(2**n, 1.0 / 2**n)      # peso 2 = n/2
+    # Mezcla pura hacia la uniforme: pierde peso, pero no hay sesgo.
+    assert hardware.hamming_drift(ideal, uniform) < -1.5, "la mezcla sí mueve el peso"
+    assert hardware.bias_excess(ideal, uniform, n) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_bias_excess_detects_a_real_downward_bias():
+    n = 4
+    ideal = np.zeros(2**n)
+    ideal[0b1111] = 1.0
+    below = np.zeros(2**n)
+    below[0b0000] = 1.0                      # cae por debajo de la uniforme
+    assert hardware.bias_excess(ideal, below, n) == pytest.approx(-n / 2, abs=1e-9)
+
+
+def test_symmetric_bias_only_uses_densities_at_half():
+    """Solo deben entrar las que tienen peso ideal exactamente n/2."""
+    rec = _fake_record(n=4)
+    rows = hardware.symmetric_bias(rec)
+    for row in rows:
+        assert row["hamming_ideal"] == pytest.approx(row["n"] / 2)
+
+
+def test_symmetric_bias_on_the_real_record():
+    import pathlib
+
+    raw = pathlib.Path(__file__).resolve().parents[1] / "data" / "raw"
+    files = sorted(raw.glob("hardware_*.json"))
+    if not files:
+        pytest.skip("todavía no hay registro de hardware")
+    rec = hardware.load(files[-1])
+    rows = hardware.symmetric_bias(rec)
+    assert rows, "gaussiana y bimodal deberían tener peso ideal n/2"
+    # El sesgo medido tiene que ser negativo (hacia |0>) en los tamaños grandes.
+    grandes = [r for r in rows if r["n"] >= 7]
+    assert grandes, "faltan tamaños grandes"
+    assert all(r["bias"] < 0 for r in grandes), [r["bias"] for r in grandes]

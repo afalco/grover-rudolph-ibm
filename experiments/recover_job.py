@@ -125,6 +125,9 @@ def main() -> int:
     ap.add_argument("--min-n", type=int, default=3)
     ap.add_argument("--max-n", type=int, default=9)
     ap.add_argument("--distributions", nargs="*", default=sorted(DENSITIES))
+    ap.add_argument("--seed", type=int, default=20260728, help="semilla usada al enviar")
+    ap.add_argument("--reference", default="lognormal", help="densidad para recontar puertas")
+    ap.add_argument("--no-recount", action="store_true", help="no rehacer la transpilación")
     args = ap.parse_args()
 
     ns = list(range(args.min_n, args.max_n + 1))
@@ -178,6 +181,30 @@ def main() -> int:
         "runs": [],
     }
 
+    # Reconstruir el coste del circuito. La transpilación de la campaña usa
+    # semilla fija y layout compartido, así que rehacerla reproduce el mismo
+    # circuito. Sin esto el registro pierde el número de puertas, que es el
+    # eje contra el que hay que leer los resultados para contrastar H2.
+    gate_counts = {}
+    if not args.no_recount:
+        try:
+            from qiskit import transpile
+
+            from grpy import build_circuit
+
+            backend = job.backend()
+            for n in ns:
+                qc, _ = build_circuit(target(args.reference, n))
+                tqc = transpile(
+                    qc, backend=backend, optimization_level=3, seed_transpiler=args.seed
+                )
+                gate_counts[n] = sum(
+                    v for k, v in tqc.count_ops().items() if k in {"cz", "ecr", "rzz"}
+                )
+            print(f"  coste recalculado con semilla {args.seed}: {gate_counts}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"  no pude recalcular el coste ({type(exc).__name__}); se omite")
+
     for res, lab in zip(result, labels, strict=False):
         data = res.data
         counts = data.c.get_counts() if hasattr(data, "c") else data.meas.get_counts()
@@ -190,6 +217,7 @@ def main() -> int:
                 "ideal": p.tolist(),
                 "counts": counts,
                 "shots": int(sum(counts.values())),
+                "two_qubit_gates_reference": gate_counts.get(n),
             }
         )
 

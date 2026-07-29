@@ -1,0 +1,287 @@
+% =====================================================================
+% Resultados del barrido de escalado en ibm_kingston
+%
+% Funciona de dos maneras, igual que protocolo_escalado.tex:
+%   1) SUELTO.     latexmk -pdf resultados_kingston.tex
+%   2) INTEGRADO.  \input{doc_tex/resultados_kingston}
+%      Al final del Capítulo 5 (Resultados experimentales).
+%
+% Las figuras se generan con experiments/04_figures.py a partir del
+% fichero de recuentos crudos data/raw/hardware_scaling_ibm_kingston_*.json
+% =====================================================================
+
+\ifcsname ifRESsuelto\endcsname\else\expandafter\newif\csname ifRESsuelto\endcsname\fi
+\ifcsname section\endcsname \RESsueltofalse \else \RESsueltotrue \fi
+\ifcsname TFGmemoria\endcsname \RESsueltofalse \fi
+
+\ifRESsuelto
+% Sin condicionales aquí dentro: véase la nota en protocolo_escalado.tex.
+\documentclass[11pt,a4paper]{book}
+\usepackage[T1]{fontenc}
+\IfFileExists{spanish.ldf}{\usepackage[spanish]{babel}}{}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{booktabs}
+\usepackage{threeparttable}
+\usepackage{tabularx}
+\usepackage{braket}
+\usepackage{float}
+\usepackage{graphicx}
+\graphicspath{{../grover-rudolph-ibm/figures/}{figures/}{../figures/}}
+\newcommand{\RESsinbiblatex}{%
+  \renewcommand{\cite}[1]{[\texttt{\detokenize{##1}}]}%
+  \newcommand{\printbibliography}{}%
+}
+\IfFileExists{biblatex.sty}
+  {\usepackage[style=numeric,sorting=none]{biblatex}%
+   \addbibresource{protocolo_refs.bib}}
+  {\RESsinbiblatex}
+
+\begin{document}
+\chapter{Resultados experimentales}
+\label{chap:results}
+
+\begingroup\footnotesize\noindent\textit{%
+Compilación suelta de \texttt{resultados\_kingston.tex}. La numeración no es la
+de la memoria y las referencias a otros capítulos aparecen como ``--''.}%
+\par\endgroup
+\bigskip
+
+\makeatletter
+\newcommand{\RES@stub}[1]{%
+  \@bsphack\protected@write\@auxout{}{\string\newlabel{#1}{{--}{--}}}\@esphack}
+\RES@stub{chap:amplitude}
+\RES@stub{chap:methodology}
+\RES@stub{sec:protocolo-escalado}
+\RES@stub{sec:protocolo-espejo}
+\RES@stub{sec:protocolo-confusion-coste}
+\RES@stub{sec:protocolo-metricas}
+\RES@stub{eq:senal-conservada}
+\makeatother
+\fi
+% ================= fin del preámbulo de compilación suelta ============
+
+\section{Escalado en hardware: ibm\_kingston}
+\label{sec:resultados-kingston}
+
+Esta sección recoge la ejecución del protocolo de la
+Sección~\ref{sec:protocolo-escalado} sobre el procesador \texttt{ibm\_kingston},
+un Heron de 156 cúbits con topología \emph{heavy-hex}. Se prepararon las cinco
+densidades del diseño factorial en registros de 3 a 9 cúbits, con los disparos
+escalados para mantener constante el suelo de muestreo, en un único trabajo de
+35 circuitos. El coste fue de unos 129 segundos de tiempo de ejecución cuántica.
+
+Los cinco circuitos de un mismo tamaño comparten los cúbits físicos, según el
+procedimiento de la Sección~\ref{sec:protocolo-confusion-coste}. Las cuatro
+densidades asimétricas o bimodales resultan por ello en un número de puertas de
+dos cúbits \emph{idéntico} a cada tamaño: 7, 16, 40, 104, 218, 479 y 1032. La
+Gaussiana queda aparte, con 7, 16, 40, 62, 120, 190 y 214, por la eliminación de
+sus coeficientes de Walsh-Hadamard nulos.
+
+\subsection{La forma de la densidad domina sobre el coste del circuito}
+\label{sec:resultados-forma}
+
+El resultado más directo contradice la expectativa de partida.
+
+\begin{table}[H]
+\centering
+\begin{threeparttable}
+\caption{Señal conservada, Ec.~\eqref{eq:senal-conservada}, para las cuatro
+densidades que comparten exactamente el mismo número de puertas de dos cúbits
+en cada tamaño de registro.}
+\label{tab:kingston-forma}
+\begin{tabular}{rrrrrrr}
+\toprule
+$n$ & 2q & Log-Normal & Bimodal asim. & Log-N. reflejada & Bimodal & Rango \\
+\midrule
+3 &    7 & 0{,}956 & 0{,}903 &  0{,}926 &  0{,}763 & 0{,}193 \\
+4 &   16 & 0{,}972 & 0{,}881 &  0{,}839 &  0{,}783 & 0{,}188 \\
+5 &   40 & 0{,}937 & 0{,}854 &  0{,}810 &  0{,}782 & 0{,}155 \\
+6 &  104 & 0{,}935 & 0{,}880 &  0{,}719 &  0{,}749 & 0{,}216 \\
+7 &  218 & 0{,}868 & 0{,}786 &  0{,}490 & $-0{,}036$ & 0{,}905 \\
+8 &  479 & 0{,}786 & 0{,}655 &  0{,}427 & $-0{,}112$ & 0{,}897 \\
+9 & 1032 & 0{,}308 & 0{,}393 & $-0{,}235$ & $-0{,}637$ & 1{,}030 \\
+\bottomrule
+\end{tabular}
+\begin{tablenotes}\footnotesize
+\item Una señal negativa indica que la distribución medida dista de la ideal
+\emph{más} que una distribución uniforme, lo que solo puede producir un error
+sistemático, no un simple aplanamiento.
+\end{tablenotes}
+\end{threeparttable}
+\end{table}
+
+A $n=7$, con 218 puertas de dos cúbits idénticas, la señal recorre desde
+$-0{,}036$ hasta $0{,}868$. El coste del circuito es exactamente el mismo en los
+cuatro casos, de modo que la diferencia solo puede atribuirse a la densidad
+codificada. Queda así contrastada la hipótesis H2: la degradación depende de la
+forma, y no únicamente del número de puertas.
+
+El contraste con la Gaussiana lo refuerza hasta invertir la intuición. A $n=8$
+la Gaussiana ejecuta 190 puertas de dos cúbits y obtiene una señal de
+$-0{,}032$, mientras que la Log-Normal ejecuta 479 --dos veces y media más-- y
+obtiene $0{,}786$. A $n=9$ la proporción es de 214 frente a 1032 puertas, casi
+cinco veces más, y la Log-Normal sigue por delante. La ventaja estructural que
+el Capítulo~\ref{chap:amplitude} atribuye a las densidades simétricas, cuyos
+coeficientes de Walsh-Hadamard nulos permiten comprimir el circuito, no se
+traduce en ventaja medida. El número de puertas no es el factor dominante.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{hw_forma_vs_coste.png}
+\caption{Señal conservada frente al tamaño del registro y frente al coste real
+del circuito. La Gaussiana, con circuitos mucho más cortos, no obtiene mejor
+resultado.}
+\label{fig:kingston-forma}
+\end{figure}
+
+\subsection{Sesgo direccional del dispositivo}
+\label{sec:resultados-sesgo}
+
+El par espejo de la Sección~\ref{sec:protocolo-espejo} responde a H3. Ambos
+miembros son el mismo problema computacional reflejado y, con los cúbits
+físicos compartidos, ejecutan el mismo número de puertas en todos los tamaños.
+Sin embargo se separan de forma monótona y creciente: a $n=7$ la Log-Normal
+conserva $0{,}868$ frente a $0{,}490$ de su reflejada, y a $n=9$, $0{,}308$
+frente a $-0{,}235$.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{hw_par_espejo.png}
+\caption{Par espejo. Izquierda, señal conservada. Derecha, deriva del peso de
+Hamming medio.}
+\label{fig:kingston-espejo}
+\end{figure}
+
+Para identificar la dirección se emplea el peso de Hamming medio, es decir, el
+número esperado de cúbits en $\ket{1}$:
+
+\begin{equation}
+\overline{h}(p) := \sum_{k=0}^{2^n-1} p_k \, \lvert b_n(k) \rvert_1 ,
+\label{eq:peso-hamming}
+\end{equation}
+
+donde $\lvert b_n(k) \rvert_1$ cuenta los unos en la representación binaria de
+$k$. La reflejada pierde casi una excitación completa a $n=9$ ($-0{,}992$),
+mientras que la Log-Normal apenas se mueve. La masa de probabilidad cae hacia
+$\ket{0\ldots0}$.
+
+\subsubsection{Separación del sesgo respecto de la mezcla}
+
+Esta lectura exige una corrección que resulta fácil pasar por alto. El ruido
+despolarizante arrastra cualquier estado hacia el máximamente mezclado, cuyo
+peso de Hamming medio es exactamente $n/2$. Una densidad que parta por encima de
+$n/2$ \emph{tiene} que perder peso, y una que parta por debajo tiene que
+ganarlo, sin que intervenga ningún sesgo direccional. Atribuir toda la deriva a
+un mecanismo de relajación sería contar dos veces el mismo efecto.
+
+La prueba limpia son las densidades simétricas, cuyo peso ideal es exactamente
+$n/2$: para ellas la mezcla predice deriva nula, de modo que cualquier
+desplazamiento medido es sesgo del dispositivo sin necesidad de modelo alguno.
+
+\begin{table}[H]
+\centering
+\begin{threeparttable}
+\caption{Sesgo medido sobre las densidades cuyo peso de Hamming ideal es
+exactamente $n/2$. La mezcla hacia la distribución uniforme predice cero.}
+\label{tab:kingston-sesgo}
+\begin{tabular}{rrrrr}
+\toprule
+& \multicolumn{2}{c}{Gaussiana} & \multicolumn{2}{c}{Bimodal} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+$n$ & $\overline{h}$ medido & sesgo & $\overline{h}$ medido & sesgo \\
+\midrule
+3 & 1{,}50 & $-0{,}001$ & 1{,}47 & $-0{,}034$ \\
+5 & 2{,}41 & $-0{,}090$ & 2{,}49 & $-0{,}012$ \\
+6 & 2{,}87 & $-0{,}128$ & 2{,}92 & $-0{,}077$ \\
+7 & 3{,}16 & $-0{,}341$ & 3{,}23 & $-0{,}268$ \\
+8 & 3{,}43 & $-0{,}572$ & 3{,}45 & $-0{,}548$ \\
+9 & 4{,}21 & $-0{,}293$ & 4{,}07 & $-0{,}427$ \\
+\bottomrule
+\end{tabular}
+\end{threeparttable}
+\end{table}
+
+El sesgo es negativo en todos los tamaños y crece con el registro, alcanzando
+más de media excitación a $n=8$. Existe por tanto una preferencia genuina del
+dispositivo por $\ket{0}$, adicional a la mezcla. La Log-Normal reflejada lo
+confirma desde el otro lado: a $n=9$ su peso medido, $4{,}12$, cae por
+\emph{debajo} de $n/2 = 4{,}5$, cuando la mezcla por sí sola la detendría en ese
+valor.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{hw_amortiguamiento.png}
+\caption{Deriva del peso de Hamming para las cinco densidades, y relación entre
+el peso de la distribución ideal y las excitaciones perdidas.}
+\label{fig:kingston-amortiguamiento}
+\end{figure}
+
+Conviene ser explícito sobre el alcance de esta conclusión. La correlación entre
+el peso de Hamming ideal y la pérdida bruta es muy alta ($r = +0{,}99$ a $n=9$),
+pero \emph{no} debe leerse como evidencia de que la pérdida sea proporcional al
+peso: la mezcla hacia la uniforme la explica en su mayor parte, ya que las
+densidades más pesadas son también las que más margen tienen para caer. Al
+descontar esa componente, la correlación entre peso ideal y sesgo residual se
+desploma ($r = +0{,}11$ a $n=8$). El sesgo residual es, por tanto,
+aproximadamente común a todas las formas y no proporcional a su peso, lo que
+resulta compatible con una tasa de relajación por cúbit aproximadamente
+constante.
+
+Finalmente, estos datos establecen la \emph{dirección} del sesgo pero no su
+\emph{origen}. Tanto la relajación $T_1$ durante la ejecución del circuito como
+una asimetría en el error de lectura, con $P(0\vert1) > P(1\vert0)$, producen la
+misma firma. Distinguirlas requiere caracterizar la lectura por separado o
+repetir la medida con mitigación de error de lectura, y queda como continuación
+inmediata de este trabajo.
+
+\subsection{Comparación con el SpinQ Triangulum}
+\label{sec:resultados-comparacion}
+
+El Capítulo~\ref{chap:results} concluye que el SpinQ Triangulum presenta un
+sesgo sistemático hacia los estados de la derecha del registro. El sesgo medido
+aquí sobre \texttt{ibm\_kingston} tiene un carácter distinto: no privilegia una
+región del índice sino los estados de bajo peso de Hamming. Son dos tecnologías
+--resonancia magnética nuclear y superconductores-- con dos mecanismos de error
+dominantes distintos, y el diseño experimental de este protocolo es capaz de
+distinguirlos precisamente porque el par espejo aísla la dirección del efecto.
+
+\subsection{Límite práctico del tamaño de registro}
+\label{sec:resultados-nstar}
+
+La hipótesis H1 postula la existencia de un tamaño $n^{*}$ a partir del cual el
+estado preparado deja de contener información sobre la densidad. Los datos lo
+confirman, pero muestran que $n^{*}$ depende de la forma: la Bimodal simétrica
+se agota ya en $n=7$, mientras que la Log-Normal y la Bimodal asimétrica
+conservan señal apreciable a $n=9$. No existe por tanto un único límite del
+algoritmo sobre este hardware, sino un límite por densidad.
+
+\subsection{Anomalías y limitaciones}
+\label{sec:resultados-anomalias}
+
+Debe señalarse una irregularidad no explicada. Varias densidades presentan una
+deriva menos acusada a $n=9$ que a $n=8$: la Gaussiana pasa de un sesgo de
+$-0{,}572$ a $-0{,}293$, y su señal de $-0{,}032$ a $0{,}201$. El
+comportamiento no es monótono. Una explicación parcial es que, al degradarse el
+estado hacia la uniforme, el peso de Hamming converge a $n/2$ y la deriva
+aparente se reduce por saturación de la propia métrica; no obstante, la
+recuperación de la señal no queda explicada por ese mecanismo y merece
+comprobación con una réplica.
+
+Asimismo, el peso de Hamming no agota la explicación de las diferencias entre
+formas. La Gaussiana y la Bimodal comparten peso ideal $4{,}5$ a $n=9$ y sin
+embargo obtienen señales de $0{,}201$ y $-0{,}637$ respectivamente. Existe un
+segundo factor, presumiblemente la fragilidad de los picos estrechos frente a
+una densidad suave, que este diseño no caracteriza.
+
+Por último, el emparejamiento del par espejo es exacto en número de puertas pero
+no en profundidad: a $n=9$ los circuitos miden 3149 y 3031 capas, un $3{,}7\,\%$
+de diferencia. Dado que la profundidad determina la exposición a la
+decoherencia, esa discrepancia es la primera alternativa que habría que
+descartar antes de atribuir la separación del par únicamente al sesgo
+direccional.
+
+\ifRESsuelto
+\printbibliography
+\end{document}
+\fi
