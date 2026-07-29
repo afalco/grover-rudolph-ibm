@@ -197,6 +197,17 @@ def figure_shape_vs_cost():
     rows = hardware.summarise(rec)
     names = sorted({r["distribution"] for r in rows})
 
+    # Un panel sin datos debe decirlo, no quedarse en blanco. El registro
+    # recuperado con versiones antiguas de recover_job.py no lleva el número
+    # de puertas, y sin él este panel no puede dibujarse.
+    missing = [r for r in rows if not r.get("two_qubit_gates")]
+    if missing:
+        print(
+            f"  !! {len(missing)} de {len(rows)} ejecuciones sin número de puertas.\n"
+            "     El panel de coste no puede dibujarse. Reconstrúyelo con:\n"
+            "       python experiments/05_backfill_gates.py"
+        )
+
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.2))
     for name in names:
         sub = sorted((r for r in rows if r["distribution"] == name), key=lambda r: r["n"])
@@ -206,6 +217,15 @@ def figure_shape_vs_cost():
         if all(g for g in gates):
             ax2.plot(gates, [r["signal"] for r in sub],
                      marker="o", color=COLORS.get(name), label=name)
+    if missing:
+        ax2.text(
+            0.5, 0.5,
+            "sin número de puertas en el registro\n"
+            "ejecuta 05_backfill_gates.py",
+            transform=ax2.transAxes, ha="center", va="center",
+            fontsize=9, color="crimson",
+            bbox={"boxstyle": "round", "fc": "white", "ec": "crimson"},
+        )
     for ax, xlabel, title in (
         (ax1, "$n$ (cúbits)", "frente al tamaño del registro"),
         (ax2, "puertas de dos cúbits ejecutadas", "frente al coste real del circuito"),

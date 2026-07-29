@@ -21,17 +21,36 @@ import numpy as np
 from .metrics import counts_to_probs, signal, tvd, wasserstein1_norm
 
 
-def load(path) -> dict:
-    """Load a raw record, keyed by (distribution, n)."""
-    data = json.loads(pathlib.Path(path).read_text())
+def load(path, processed=None) -> dict:
+    """Load a raw record, keyed by (distribution, n).
+
+    If a `gate_counts_<backend>.json` sits in the processed directory, its
+    values are merged in. Those counts are a reconstruction, not a measurement,
+    which is exactly why they live outside the raw record: `data/raw/` holds
+    what the device returned and nothing else.
+    """
+    path = pathlib.Path(path)
+    data = json.loads(path.read_text())
+
+    reconstructed = {}
+    processed = pathlib.Path(processed) if processed else path.parents[1] / "processed"
+    counts_file = processed / f"gate_counts_{data.get('backend', '')}.json"
+    if counts_file.exists():
+        reconstructed = json.loads(counts_file.read_text()).get("counts", {})
+
     runs = {}
     for run in data["runs"]:
         ideal = np.asarray(run["ideal"], dtype=float)
         measured = counts_to_probs(run["counts"], run["n"])
+        extra = reconstructed.get(f"{run['distribution']}|{run['n']}", {})
         runs[(run["distribution"], run["n"])] = {
             **run,
             "ideal": ideal,
             "measured": measured,
+            "two_qubit_gates": run.get("two_qubit_gates")
+            or run.get("two_qubit_gates_reference")
+            or extra.get("two_qubit_gates"),
+            "depth": run.get("depth") or extra.get("depth"),
         }
     return {"meta": {k: v for k, v in data.items() if k != "runs"}, "runs": runs}
 

@@ -1,0 +1,149 @@
+{
+  "source_record": "hardware_scaling_ibm_kingston_20260729T122408Z.json",
+  "backend": "ibm_kingston",
+  "seed": 20260728,
+  "reference": "lognormal",
+  "offline": true,
+  "counts": {
+    "bimodal|3": {
+      "two_qubit_gates": 7,
+      "depth": 33
+    },
+    "bimodal|4": {
+      "two_qubit_gates": 16,
+      "depth": 70
+    },
+    "bimodal|5": {
+      "two_qubit_gates": 39,
+      "depth": 155
+    },
+    "bimodal|6": {
+      "two_qubit_gates": 91,
+      "depth": 292
+    },
+    "bimodal|7": {
+      "two_qubit_gates": 212,
+      "depth": 578
+    },
+    "bimodal|8": {
+      "two_qubit_gates": 424,
+      "depth": 1126
+    },
+    "bimodal|9": {
+      "two_qubit_gates": 888,
+      "depth": 2174
+    },
+    "bimodal_asimetrica|3": {
+      "two_qubit_gates": 7,
+      "depth": 33
+    },
+    "bimodal_asimetrica|4": {
+      "two_qubit_gates": 16,
+      "depth": 69
+    },
+    "bimodal_asimetrica|5": {
+      "two_qubit_gates": 39,
+      "depth": 163
+    },
+    "bimodal_asimetrica|6": {
+      "two_qubit_gates": 91,
+      "depth": 327
+    },
+    "bimodal_asimetrica|7": {
+      "two_qubit_gates": 212,
+      "depth": 668
+    },
+    "bimodal_asimetrica|8": {
+      "two_qubit_gates": 424,
+      "depth": 1329
+    },
+    "bimodal_asimetrica|9": {
+      "two_qubit_gates": 888,
+      "depth": 2639
+    },
+    "gaussiana|3": {
+      "two_qubit_gates": 7,
+      "depth": 33
+    },
+    "gaussiana|4": {
+      "two_qubit_gates": 16,
+      "depth": 70
+    },
+    "gaussiana|5": {
+      "two_qubit_gates": 39,
+      "depth": 153
+    },
+    "gaussiana|6": {
+      "two_qubit_gates": 62,
+      "depth": 212
+    },
+    "gaussiana|7": {
+      "two_qubit_gates": 116,
+      "depth": 277
+    },
+    "gaussiana|8": {
+      "two_qubit_gates": 157,
+      "depth": 362
+    },
+    "gaussiana|9": {
+      "two_qubit_gates": 246,
+      "depth": 434
+    },
+    "lognormal|3": {
+      "two_qubit_gates": 7,
+      "depth": 31
+    },
+    "lognormal|4": {
+      "two_qubit_gates": 16,
+      "depth": 67
+    },
+    "lognormal|5": {
+      "two_qubit_gates": 39,
+      "depth": 162
+    },
+    "lognormal|6": {
+      "two_qubit_gates": 91,
+      "depth": 325
+    },
+    "lognormal|7": {
+      "two_qubit_gates": 212,
+      "depth": 671
+    },
+    "lognormal|8": {
+      "two_qubit_gates": 424,
+      "depth": 1323
+    },
+    "lognormal|9": {
+      "two_qubit_gates": 888,
+      "depth": 2636
+    },
+    "lognormal_espejo|3": {
+      "two_qubit_gates": 7,
+      "depth": 35
+    },
+    "lognormal_espejo|4": {
+      "two_qubit_gates": 16,
+      "depth": 73
+    },
+    "lognormal_espejo|5": {
+      "two_qubit_gates": 39,
+      "depth": 168
+    },
+    "lognormal_espejo|6": {
+      "two_qubit_gates": 91,
+      "depth": 331
+    },
+    "lognormal_espejo|7": {
+      "two_qubit_gates": 212,
+      "depth": 674
+    },
+    "lognormal_espejo|8": {
+      "two_qubit_gates": 424,
+      "depth": 1329
+    },
+    "lognormal_espejo|9": {
+      "two_qubit_gates": 888,
+      "depth": 2645
+    }
+  }
+}
